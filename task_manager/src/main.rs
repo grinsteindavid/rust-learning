@@ -11,6 +11,20 @@ struct Task {
     status: Status,
 }
 
+impl Task {
+    // Helper method to display the task nicely
+    fn display(&self) -> String {
+        // match is like a super-powered "switch" statement
+        let icon = match self.status {
+            Status::Pending => "[ ]",
+            Status::Completed =>  "[X]",
+        };
+
+        // format! returns a String instead of printing it
+        format!("{} {}", icon, self.description)
+    }
+}
+
 fn main() {
     // 1. Create a mutable Vector to hold tasks
     let mut tasks: Vec<Task> = Vec::new();
@@ -29,6 +43,7 @@ fn main() {
     // 3. Iterate over the list
     // We use &tasks because we want to borrow the list, not destroy it
     for task in &tasks {
-        println!("Task: {} is {:?}", task.description, task.status);
+        // Use our new display method!
+        println!("{}", task.display());
     }
 }
