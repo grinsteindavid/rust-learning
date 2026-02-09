@@ -139,3 +139,8 @@ To master these levels, here are suggested MVPs (Minimum Viable Products) you ca
 *   **Project**: **Task Manager (To-Do List)**.
 *   **Concepts**: Enums (Status: Pending, Done), Vectors (Vec<Task>), Pattern Matching (match), Reading/Writing to a file (JSON).
 *   **Goal**: Persist data and handle errors gracefully.
+
+### MVP 4: The "Proficient" Level (Concurrency)
+*   **Project**: **Async Crypto Price Logger** (Fetch Bitcoin price every few seconds).
+*   **Concepts**: Async Rust, Tokio, Producer-Consumer Pattern, HTTP Client, JSON Parsing.
+*   **Goal**: Handle concurrent tasks with async/await.
