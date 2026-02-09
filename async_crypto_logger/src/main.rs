@@ -1,80 +1,64 @@
-use serde::Deserialize;
+// 1. Declare the modules (look for files named models.rs and fetcher.rs)
+mod models;
+mod fetcher;
+
+use tokio::sync::mpsc;
+use std::time::Duration;
+use sqlx::sqlite::SqlitePoolOptions;
 use std::error::Error;
-use tokio::sync::mpsc; // Import channels
-use std::time::Duration; // For sleep
 
-// 1. The outer wrapper: {"bitcoin": ...}
-#[derive(Debug, Deserialize)]
-struct CoinGeckoResponse {
-    bitcoin: CurrencyData,
-}
-
-// 2. The inner wrapper: {"usd": 123.45}
-#[derive(Debug, Deserialize)]
-struct CurrencyData {
-    usd: f64, // CoinGecko returns a number, not a string!
-}
-
-#[derive(Debug)]
-struct BitcoinPrice {
-    price: f64,
-    timestamp: i64,
-}
-
-async fn fetch_price() -> Result<BitcoinPrice, Box<dyn Error + Send + Sync>> {
-    let url = "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd";
-
-    // 1. Send request (CoinGecko requires a User-Agent sometimes, but let's try simple first)
-    let resp = reqwest::Client::new()
-        .get(url)
-        .header("User-Agent", "rust-learning-bot") // Good practice
-        .send()
-        .await?;
-
-    // 2. Parse JSON
-    let response: CoinGeckoResponse = resp.json().await?;
-
-    // 3. Extract data
-    let price = response.bitcoin.usd;
-    let timestamp = chrono::Utc::now().timestamp();
-
-    Ok(BitcoinPrice { price, timestamp })
-}
+// Use the public items from our modules
+use crate::models::BitcoinPrice;
+use crate::fetcher::fetch_price;
 
 #[tokio::main]
-async fn main() {
+async fn main() -> Result<(), Box<dyn Error>> {
     println!("Async Crypto Logger Starting...");
 
-    // 1. Create a Channel
-    // tx = Transmitter (Producer), rx = Receiver (Consumer)
-    // Buffer size 32 means it can hold 32 messages before the sender has to wait.
+    // --- DB SETUP ---
+    let db_url = "sqlite://crypto.db?mode=rwc";
+    let pool = SqlitePoolOptions::new()
+        .connect(db_url)
+        .await?;
+
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS prices (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            price REAL NOT NULL,
+            timestamp INTEGER NOT NULL
+        )"
+    )
+    .execute(&pool)
+    .await?;
+    println!("Database ready.");
+
+    // --- CONCURRENCY SETUP ---
     let (tx, mut rx) = mpsc::channel::<BitcoinPrice>(32);
 
-    // 2. Spawn the Producer Task
-    let producer_handle = tokio::spawn(async move {
+    // Producer Task
+    tokio::spawn(async move {
         loop {
             match fetch_price().await {
                 Ok(price) => {
                     println!("Producer: Sending price ${}", price.price);
-                    if let Err(e) = tx.send(price).await {
-                        println!("Receiver dropped, stopping producer: {}", e);
-                        break;
-                    }
+                    if tx.send(price).await.is_err() { break; }
                 }
                 Err(e) => println!("Producer Error: {}", e),
             }
-            // Wait 5 seconds before next fetch
-            tokio::time::sleep(Duration::from_secs(5)).await;
+            tokio::time::sleep(Duration::from_secs(10)).await;
         }
     });
 
-    // 3. The Consumer Loop (Main Thread)
-    // We receive messages while the channel is open
+    // Consumer Loop
     while let Some(price) = rx.recv().await {
-        println!("Consumer: Received price ${} at {}", price.price, price.timestamp);
+        println!("Consumer: Saving price ${}", price.price);
+        
+        sqlx::query("INSERT INTO prices (price, timestamp) VALUES (?, ?)")
+            .bind(price.price)
+            .bind(price.timestamp)
+            .execute(&pool)
+            .await?;
     }
-    
-    // If we get here, the channel closed.
-    // Wait for the producer to finish (it won't, unless we stop it, which we'll do later)
-    let _ = producer_handle.await;
+
+    Ok(())
 }
